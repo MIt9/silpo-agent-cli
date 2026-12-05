@@ -578,7 +578,7 @@ def _run_cart_edit_add(client, cart_context, new_slug, print_fn, quantity: float
 
 def _run_cart_edit_qty(client, cart_context, slug, quantity_str: str, print_fn) -> int:
     """Non-interactive: sets SLUG's existing cart line quantity to the
-    absolute value NUM (a set, not a delta -- unlike --add's addQuantity=True
+    absolute value NUM (a set, not a delta -- unlike adding a new product
     mechanism), zero prompts. Errors (no MCP mutation made) if NUM isn't a
     positive number, or if SLUG isn't already a line in the cart -- see
     set_cart_item_quantity."""
@@ -1039,7 +1039,7 @@ what it does, in order (interactive, no flags):
            the free-text search instead of erroring.
   4. asks you to confirm the swap
   5. removes the old item and adds the new one (silpo_remove_cart_products
-     then silpo_add_or_update_cart_products -- there's no in-place "update
+     then silpo_add_cart_products -- there's no in-place "update
      this line" call) -- the old item is never removed until the new one is
      confirmed to exist, so a failed/declined swap always leaves the cart
      untouched

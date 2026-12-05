@@ -138,7 +138,7 @@ def test_no_args_shows_current_cart_same_as_cart_command(capsys):
     assert "Delivery type: DeliveryHome" in out
     assert "Milk 1L" in out
     assert "Payable total: 99.80" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_reorder_fills_cart_and_prints_report(capsys, monkeypatch, tmp_path):
@@ -167,7 +167,7 @@ def test_reorder_fills_cart_and_prints_report(capsys, monkeypatch, tmp_path):
     assert "milk" in out
     assert "Total: 45.00" in out
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -176,7 +176,7 @@ def test_reorder_fills_cart_and_prints_report(capsys, monkeypatch, tmp_path):
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -241,7 +241,7 @@ def test_reorder_no_shipments_cart_reuses_address_without_second_prompt(capsys, 
     # own call already made, rather than issuing a duplicate.
     assert client.calls.count(("silpo_get_available_delivery_types", {"latitude": 50.45, "longitude": 30.52})) == 1
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-2",
             "products": [
@@ -250,7 +250,7 @@ def test_reorder_no_shipments_cart_reuses_address_without_second_prompt(capsys, 
                     "companyId": None,
                     "branchId": "fallback-b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -320,9 +320,9 @@ def test_reorder_pipeline_runs_substitution_resolver_between_aggregator_and_cart
     assert exit_code == 0
     tool_order = [tool for tool, _ in client.calls]
     assert tool_order.index("silpo_get_my_online_orders") < tool_order.index("silpo_find_products_batch")
-    assert tool_order.index("silpo_find_products_batch") < tool_order.index("silpo_add_or_update_cart_products")
+    assert tool_order.index("silpo_find_products_batch") < tool_order.index("silpo_add_cart_products")
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -331,7 +331,7 @@ def test_reorder_pipeline_runs_substitution_resolver_between_aggregator_and_cart
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -367,7 +367,7 @@ def test_reorder_reports_unavailable_items(capsys, monkeypatch, tmp_path):
     assert exit_code == 0
     assert "Unavailable" in out
     assert "milk" in out and "eggs" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_reorder_reports_substitution_when_auto_applied(capsys, monkeypatch, tmp_path):
@@ -396,7 +396,7 @@ def test_reorder_reports_substitution_when_auto_applied(capsys, monkeypatch, tmp
     assert "Substituted milk -> milk-oat" in out
     assert "Unavailable" not in out
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -405,7 +405,7 @@ def test_reorder_reports_substitution_when_auto_applied(capsys, monkeypatch, tmp
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -429,7 +429,7 @@ def test_reorder_with_insufficient_orders_errors_without_touching_cart(capsys, m
     captured = capsys.readouterr()
     assert exit_code == 1
     assert "0" in captured.err and "3" in captured.err
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_reorder_non_empty_cart_warns_and_aborts_on_decline(capsys, monkeypatch, tmp_path):
@@ -472,7 +472,7 @@ def test_reorder_non_empty_cart_warns_and_aborts_on_decline(capsys, monkeypatch,
     assert exit_code == 1
     assert "cart" in out.lower()
     assert "Added" not in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_reorder_non_empty_cart_warns_and_proceeds_on_confirm(capsys, monkeypatch, tmp_path):
@@ -511,7 +511,7 @@ def test_reorder_non_empty_cart_warns_and_proceeds_on_confirm(capsys, monkeypatc
     assert exit_code == 0
     assert "Added 1 item" in out
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -520,7 +520,7 @@ def test_reorder_non_empty_cart_warns_and_proceeds_on_confirm(capsys, monkeypatc
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -570,7 +570,7 @@ def test_reorder_aborts_on_declined_validation_error(capsys, monkeypatch, tmp_pa
     assert exit_code == 1
     assert "timeslot.not_found" in out
     assert "Aborted" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_reorder_yes_flag_auto_confirms_validation_error(capsys, monkeypatch, tmp_path):
@@ -595,7 +595,7 @@ def test_reorder_yes_flag_auto_confirms_validation_error(capsys, monkeypatch, tm
     out = capsys.readouterr().out
     assert exit_code == 0
     assert "timeslot.not_found" in out
-    assert any(call[0] == "silpo_add_or_update_cart_products" for call in client.calls)
+    assert any(call[0] == "silpo_add_cart_products" for call in client.calls)
 
 
 _TIMESLOT_ERR = {"level": "error", "type": "timeslot", "message": "timeslot.not_found", "context": []}
@@ -677,7 +677,7 @@ def test_reorder_yes_auto_rolls_stale_timeslot_then_proceeds_to_product_search(c
         },
     ) in client.calls
     assert any(call[0] == "silpo_find_products_batch" for call in client.calls)
-    assert any(call[0] == "silpo_add_or_update_cart_products" for call in client.calls)
+    assert any(call[0] == "silpo_add_cart_products" for call in client.calls)
 
 
 def test_reorder_interactive_accepts_the_stale_timeslot_roll(capsys, monkeypatch, tmp_path):
@@ -701,7 +701,7 @@ def test_reorder_interactive_accepts_the_stale_timeslot_roll(capsys, monkeypatch
     assert any("nearest available" in p for p in prompts)
     assert "rolled to nearest available" in out
     assert any(call[0] == "silpo_update_shopping_cart" for call in client.calls)
-    assert any(call[0] == "silpo_add_or_update_cart_products" for call in client.calls)
+    assert any(call[0] == "silpo_add_cart_products" for call in client.calls)
 
 
 def test_reorder_interactive_declines_roll_falls_through_to_existing_gate(capsys, monkeypatch, tmp_path):
@@ -779,7 +779,7 @@ def test_smart_cart_yes_auto_rolls_stale_timeslot_then_proceeds(capsys, tmp_path
     assert exit_code == 0
     assert "rolled to nearest available" in out
     assert any(call[0] == "silpo_update_shopping_cart" for call in client.calls)
-    assert any(call[0] == "silpo_add_or_update_cart_products" for call in client.calls)
+    assert any(call[0] == "silpo_add_cart_products" for call in client.calls)
 
 
 def test_reorder_budget_trims_lowest_priority_items_and_reports_them(capsys, monkeypatch, tmp_path):
@@ -822,7 +822,7 @@ def test_reorder_budget_trims_lowest_priority_items_and_reports_them(capsys, mon
     assert "chips" in out
     assert "Trimmed" in out
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -831,14 +831,14 @@ def test_reorder_budget_trims_lowest_priority_items_and_reports_them(capsys, mon
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 },
                 {
                     "productId": "bread",
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 },
             ],
         },
@@ -890,7 +890,7 @@ def test_reorder_aborts_before_search_when_address_not_resolved(capsys, monkeypa
     assert exit_code == 1
     assert "address" in captured.err
     assert all(call[0] != "silpo_get_my_online_orders" for call in client.calls)
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
     assert log_store.read_history() == []
 
 
@@ -920,7 +920,7 @@ def test_reorder_without_optimize_flag_makes_zero_promo_related_calls(capsys, mo
     assert all(call[0] != "silpo_update_shopping_cart" for call in client.calls)
     assert "bonus" not in out.lower()
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -929,7 +929,7 @@ def test_reorder_without_optimize_flag_makes_zero_promo_related_calls(capsys, mo
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -963,7 +963,7 @@ def test_reorder_optimize_promos_applies_available_bonus(capsys, monkeypatch, tm
     assert "Applied 24.27 bonus points to cart" in out
     assert "Total: 45.00" in out
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -972,7 +972,7 @@ def test_reorder_optimize_promos_applies_available_bonus(capsys, monkeypatch, tm
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -992,7 +992,7 @@ def test_reorder_optimize_promos_applies_available_bonus(capsys, monkeypatch, tm
     # Promo Optimizer runs between Substitution Resolver and Cart Writer.
     tool_order = [tool for tool, _ in client.calls]
     assert tool_order.index("silpo_find_products_batch") < tool_order.index("silpo_update_shopping_cart")
-    assert tool_order.index("silpo_update_shopping_cart") < tool_order.index("silpo_add_or_update_cart_products")
+    assert tool_order.index("silpo_update_shopping_cart") < tool_order.index("silpo_add_cart_products")
 
 
 def test_reorder_optimize_invalid_choice_rejected(capsys, monkeypatch, tmp_path):
@@ -1036,7 +1036,7 @@ def test_smart_cart_fills_cart_with_typical_items_and_prints_report(capsys, monk
     assert "Kyiv, Some St 1" in out
     assert "Total: 45.00" in out
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -1045,7 +1045,7 @@ def test_smart_cart_fills_cart_with_typical_items_and_prints_report(capsys, monk
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -1114,7 +1114,7 @@ def test_smart_cart_aborts_on_declined_validation_error(capsys, monkeypatch, tmp
     assert exit_code == 1
     assert "timeslot.not_found" in out
     assert "Aborted" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
     # Aborted before even looking at order history.
     assert all(call[0] != "silpo_get_my_online_orders" for call in client.calls)
 
@@ -1148,12 +1148,12 @@ def test_smart_cart_adds_discounted_favorite_not_in_typical_items(capsys, monkey
     out = capsys.readouterr().out
     assert exit_code == 0
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
-                {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1, "addQuantity": True},
-                {"productId": "butter", "companyId": "c1", "branchId": "b1", "quantity": 1, "addQuantity": True},
+                {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1},
+                {"productId": "butter", "companyId": "c1", "branchId": "b1", "quantity": 1},
             ],
         },
     ) in client.calls
@@ -1188,10 +1188,10 @@ def test_smart_cart_favorite_already_typical_item_is_added_once_not_twice(capsys
 
     out = capsys.readouterr().out
     assert exit_code == 0
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     assert len(add_calls) == 1
     assert add_calls[0][1]["products"] == [
-        {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1, "addQuantity": True}
+        {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1}
     ]
     assert "Added 1 typical item(s):" in out
     assert "Added 0 favorited deal(s):" in out
@@ -1269,12 +1269,12 @@ def test_smart_cart_yes_flag_runs_non_interactively(capsys, monkeypatch, tmp_pat
     assert "Added 1 typical item(s):" in out
     assert "Added 1 favorited deal(s):" in out
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
-                {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1, "addQuantity": True},
-                {"productId": "butter", "companyId": "c1", "branchId": "b1", "quantity": 1, "addQuantity": True},
+                {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1},
+                {"productId": "butter", "companyId": "c1", "branchId": "b1", "quantity": 1},
             ],
         },
     ) in client.calls
@@ -1322,7 +1322,7 @@ def test_smart_cart_non_empty_cart_warns_and_aborts_on_decline(capsys, monkeypat
     assert exit_code == 1
     assert "cart" in out.lower()
     assert "Added" not in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_smart_cart_resolves_cart_context_only_once(capsys, monkeypatch, tmp_path):
@@ -1410,12 +1410,12 @@ def test_smart_cart_norm_top_up_prints_distinct_list_and_adds_on_confirm(capsys,
     assert "Added 1 norm item(s):" in out
     assert "  - potato-1: 20.00" in out
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
-                {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1, "addQuantity": True},
-                {"productId": "potato-1", "companyId": "c1", "branchId": "b1", "quantity": 0.5, "addQuantity": True},
+                {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1},
+                {"productId": "potato-1", "companyId": "c1", "branchId": "b1", "quantity": 0.5},
             ],
         },
     ) in client.calls
@@ -1464,9 +1464,9 @@ def test_smart_cart_norm_top_up_declined_adds_nothing_from_norms(capsys, monkeyp
     out = capsys.readouterr().out
     assert exit_code == 0
     assert "Added 0 norm item(s):" in out
-    add_call = next(call for call in client.calls if call[0] == "silpo_add_or_update_cart_products")
+    add_call = next(call for call in client.calls if call[0] == "silpo_add_cart_products")
     assert add_call[1]["products"] == [
-        {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1, "addQuantity": True}
+        {"productId": "milk", "companyId": "c1", "branchId": "b1", "quantity": 1}
     ]
 
 
@@ -1757,7 +1757,7 @@ def test_smart_cart_budget_drops_norm_then_favorite_before_typical(capsys, monke
     assert "Added 0 favorited deal(s):" in out
     assert "Added 0 norm item(s):" in out
     assert "Total: 45.00" in out
-    add_call = next(call for call in client.calls if call[0] == "silpo_add_or_update_cart_products")
+    add_call = next(call for call in client.calls if call[0] == "silpo_add_cart_products")
     assert [p["productId"] for p in add_call[1]["products"]] == ["milk"]
 
 
@@ -1910,7 +1910,7 @@ def test_smart_cart_fill_to_picks_deals_in_discount_order_until_next_wont_fit(ca
     assert "Added 2 fill-to-budget item(s):" in out
     assert "  - [deal] cheese: 30.00" in out
     assert "  - [deal] nuts: 25.00" in out
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     assert len(add_calls) == 1
     assert [p["productId"] for p in add_calls[0][1]["products"]] == ["milk", "cheese", "nuts"]
 
@@ -1940,7 +1940,7 @@ def test_smart_cart_fill_to_pulls_favorite_before_store_deal_and_short_circuits_
     assert "cheese" not in out.lower()
     assert all(call[0] != "silpo_get_promotions" for call in client.calls)
     assert sum(1 for call in client.calls if call[0] == "silpo_get_my_favorites") == 1
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     assert [p["productId"] for p in add_calls[0][1]["products"]] == ["milk", "yogurt"]
 
 
@@ -1965,7 +1965,7 @@ def test_smart_cart_fill_to_already_at_target_adds_no_fill_items_but_still_write
     assert "Already at 45.00 of 30.00 target; nothing to fill." in out
     assert "Added 0 fill-to-budget item(s):" in out
     assert all(call[0] != "silpo_get_promotions" for call in client.calls)
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     assert len(add_calls) == 1
     assert [p["productId"] for p in add_calls[0][1]["products"]] == ["milk"]
 
@@ -2005,7 +2005,7 @@ def test_smart_cart_fill_to_skips_favorites_and_deals_already_in_cart_or_pending
     fill_section = out.split("Filling toward")[1].split("Added ")[0]
     assert "eggs" not in fill_section.lower()
     assert "milk" not in fill_section.lower()
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     assert [p["productId"] for p in add_calls[0][1]["products"]] == ["milk", "cheese"]
 
 
@@ -2071,7 +2071,7 @@ def test_smart_cart_fill_to_declined_gate_adds_nothing_from_fill(capsys, monkeyp
     assert exit_code == 0
     assert "Added 0 fill-to-budget item(s):" in out
     assert "Added 1 typical item(s):" in out
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     assert [p["productId"] for p in add_calls[0][1]["products"]] == ["milk"]
 
 
@@ -2103,7 +2103,7 @@ def test_smart_cart_fill_to_projected_counts_pending_quantity(capsys, monkeypatc
     assert "  - [deal] mints: 10.00" in out
     assert "cheese" not in out.lower()
     assert "Reached 145.00 of 150.00 target (1 item(s) fit; pool exhausted)." in out
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     milk_line = next(p for p in add_calls[0][1]["products"] if p["productId"] == "milk")
     assert milk_line["quantity"] == 3
     assert [p["productId"] for p in add_calls[0][1]["products"]] == ["milk", "mints"]
@@ -2150,7 +2150,7 @@ def test_smart_cart_fill_to_prints_explicit_line_when_nothing_fits(capsys, monke
     assert exit_code == 0
     assert "No fill items found for the 60.00 target (still at 45.00)." in out
     assert "Added 0 fill-to-budget item(s):" in out
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     assert [p["productId"] for p in add_calls[0][1]["products"]] == ["milk"]
 
 
@@ -2361,7 +2361,7 @@ def test_cart_command_shows_items_payable_total_and_bonus(capsys):
     assert "Milk 1L" in out
     assert "Payable total: 99.80" in out
     assert "Bonus available: 24.27" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_command_with_empty_cart_prints_sensible_message_not_crash(capsys):
@@ -2782,7 +2782,7 @@ class _CartPromosClient(FakeClient):
 
 
 _MUTATING_TOOLS = {
-    "silpo_add_or_update_cart_products",
+    "silpo_add_cart_products",
     "silpo_remove_cart_products",
     "silpo_clear_shopping_cart",
     "silpo_update_shopping_cart",

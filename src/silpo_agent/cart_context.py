@@ -2,7 +2,7 @@
 (`shoppingCartId`, `branchId`, `companyId`, `deliveryType`, `timeslot`) that
 almost every product-facing MCP tool requires (`silpo_get_replacements`,
 `silpo_get_products`, `silpo_find_products_batch`, `silpo_get_product_details`,
-`silpo_get_similar_products`, `silpo_add_or_update_cart_products`).
+`silpo_get_similar_products`, `silpo_add_cart_products`).
 
 Real schema (see ../../docs/mcp_schema.md's "Cart tools" section, live-verified):
 - `silpo_get_my_shopping_cart` takes no args and returns ONLY

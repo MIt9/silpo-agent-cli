@@ -31,7 +31,7 @@ def _resolved_cart_context_with_products(products):
                 "deliveryType": "DeliveryHome",
                 "timeslot": {"start": "2026-08-04T10:00:00", "end": "2026-08-04T12:00:00"},
                 "address": {"city": "Kyiv"},
-                "shipments": [{"companyId": "c1", "branchId": "b1", "products": products}],
+                "shipments": [{"companyId": "c1", "branchId": "b1", "products": [{**p, "id": p.get("productId")} for p in products]}],
                 "calculation": {"validations": []},
             },
             "loyalty": {"bonusAvailable": None},
@@ -69,10 +69,10 @@ def test_cart_edit_interactive_happy_path_swaps_item(capsys, tmp_path):
     assert "Replaced milk with oat-milk" in out
     assert (
         "silpo_remove_cart_products",
-        {"shoppingCartId": "cart-1", "products": [{"productId": "milk"}]},
+        {"shoppingCartId": "cart-1", "products": [{"id": "milk"}]},
     ) in client.calls
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -81,7 +81,7 @@ def test_cart_edit_interactive_happy_path_swaps_item(capsys, tmp_path):
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -101,7 +101,7 @@ def test_cart_edit_interactive_aborts_on_declined_validation_error(capsys, tmp_p
                 "cart": {
                     "deliveryType": "DeliveryHome",
                     "timeslot": {"start": "2026-08-05T16:00:00", "end": "2026-08-05T17:30:00"},
-                    "shipments": [{"companyId": "c1", "branchId": "b1", "products": products}],
+                    "shipments": [{"companyId": "c1", "branchId": "b1", "products": [{**p, "id": p.get("productId")} for p in products]}],
                     "calculation": {"validations": [{"level": "error", "message": "timeslot.not_found"}]},
                 },
             },
@@ -116,7 +116,7 @@ def test_cart_edit_interactive_aborts_on_declined_validation_error(capsys, tmp_p
     assert "timeslot.not_found" in out
     assert "Aborted" in out
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_interactive_decline_confirmation_leaves_cart_untouched(capsys, tmp_path):
@@ -138,7 +138,7 @@ def test_cart_edit_interactive_decline_confirmation_leaves_cart_untouched(capsys
     assert exit_code == 0
     assert "Aborted" in out
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_replace_flag_swaps_with_zero_prompts(capsys, tmp_path):
@@ -173,7 +173,7 @@ def test_cart_edit_replace_flag_swaps_with_zero_prompts(capsys, tmp_path):
     assert exit_code == 0
     assert "Replaced milk with oat-milk" in out
     assert all(call[0] != "silpo_find_products_batch" for call in client.calls)
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_add_cart_products")
     # quantity preserved from the old cart line, company/branch from the
     # resolved replacement product (not the cart context's).
     assert added_call[1]["products"][0]["productId"] == "oat-milk-uuid"
@@ -205,7 +205,7 @@ def test_cart_edit_replace_old_id_not_in_cart_errors_without_mutating(capsys, tm
     assert exit_code == 1
     assert "milk" in out
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_replace_new_item_not_found_errors_without_mutating(capsys, tmp_path):
@@ -231,7 +231,7 @@ def test_cart_edit_replace_new_item_not_found_errors_without_mutating(capsys, tm
     assert exit_code == 1
     assert "not found" in out
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_add_flag_adds_new_line_with_zero_prompts(capsys, tmp_path):
@@ -262,7 +262,7 @@ def test_cart_edit_add_flag_adds_new_line_with_zero_prompts(capsys, tmp_path):
     assert exit_code == 0
     assert "Added oat-milk" in out
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["productId"] == "oat-milk-uuid"
     assert added_call[1]["products"][0]["quantity"] == 1
     assert added_call[1]["products"][0]["companyId"] == "c2"
@@ -291,7 +291,7 @@ def test_cart_edit_add_with_quantity_flag_adds_that_many(capsys, tmp_path):
     out = capsys.readouterr().out
     assert exit_code == 0
     assert "Added carrot x2" in out
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["quantity"] == 2
 
 
@@ -319,7 +319,7 @@ def test_cart_edit_add_with_fractional_quantity_adds_that_much(capsys, tmp_path)
     out = capsys.readouterr().out
     assert exit_code == 0
     assert "Added gulyash x0.4" in out
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["quantity"] == 0.4
 
 
@@ -345,7 +345,7 @@ def test_cart_edit_add_with_zero_or_negative_quantity_is_rejected_without_mutati
     out = capsys.readouterr().out
     assert exit_code == 1
     assert "--quantity" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_quantity_without_add_is_rejected(capsys, tmp_path):
@@ -362,7 +362,7 @@ def test_cart_edit_quantity_without_add_is_rejected(capsys, tmp_path):
     out = capsys.readouterr().out
     assert exit_code == 1
     assert "--quantity" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_add_flag_already_in_cart_errors_without_mutating(capsys, tmp_path):
@@ -385,7 +385,7 @@ def test_cart_edit_add_flag_already_in_cart_errors_without_mutating(capsys, tmp_
     out = capsys.readouterr().out
     assert exit_code == 1
     assert "already" in out.lower()
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_add_flag_unresolvable_slug_errors_without_mutating(capsys, tmp_path):
@@ -408,7 +408,7 @@ def test_cart_edit_add_flag_unresolvable_slug_errors_without_mutating(capsys, tm
     out = capsys.readouterr().out
     assert exit_code == 1
     assert "not found" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_remove_flag_removes_with_zero_prompts(capsys, tmp_path):
@@ -426,9 +426,9 @@ def test_cart_edit_remove_flag_removes_with_zero_prompts(capsys, tmp_path):
     assert "Removed milk" in out
     assert (
         "silpo_remove_cart_products",
-        {"shoppingCartId": "cart-1", "products": [{"productId": "milk-uuid"}]},
+        {"shoppingCartId": "cart-1", "products": [{"id": "milk-uuid"}]},
     ) in client.calls
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_replace_and_add_together_is_rejected_by_argparse():
@@ -478,7 +478,7 @@ def test_cart_edit_interactive_no_search_results_errors_without_mutating(capsys,
     assert exit_code == 1
     assert "no results" in out.lower()
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_interactive_filters_plastic_bags_from_candidates(capsys, tmp_path):
@@ -547,10 +547,10 @@ def test_cart_edit_interactive_promo_browse_path_swaps_item(capsys, tmp_path):
     ) in client.calls
     assert (
         "silpo_remove_cart_products",
-        {"shoppingCartId": "cart-1", "products": [{"productId": "milk"}]},
+        {"shoppingCartId": "cart-1", "products": [{"id": "milk"}]},
     ) in client.calls
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -559,7 +559,7 @@ def test_cart_edit_interactive_promo_browse_path_swaps_item(capsys, tmp_path):
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -597,10 +597,10 @@ def test_cart_edit_interactive_promo_browse_no_candidates_falls_back_to_free_tex
     assert "Replaced milk-slug with oat-milk" in out
     assert (
         "silpo_remove_cart_products",
-        {"shoppingCartId": "cart-1", "products": [{"productId": "milk"}]},
+        {"shoppingCartId": "cart-1", "products": [{"id": "milk"}]},
     ) in client.calls
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -609,7 +609,7 @@ def test_cart_edit_interactive_promo_browse_no_candidates_falls_back_to_free_tex
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
+
                 }
             ],
         },
@@ -648,7 +648,7 @@ def test_cart_edit_interactive_promo_browse_invalid_pick_errors_without_mutating
     out = capsys.readouterr().out
     assert exit_code == 1
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_interactive_slugless_item_errors_without_mutating(capsys, tmp_path):
@@ -676,7 +676,7 @@ def test_cart_edit_interactive_slugless_item_errors_without_mutating(capsys, tmp
     assert exit_code == 1
     assert "slug" in out.lower()
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_cart_edit_reports_the_shown_label_when_the_replacement_has_no_slug(capsys, tmp_path):
@@ -732,10 +732,9 @@ def test_cart_edit_qty_flag_sets_absolute_quantity_with_zero_prompts(capsys, tmp
     assert exit_code == 0
     assert "milk" in out
     assert "1" in out and "3" in out
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
-    assert added_call[1]["products"][0]["productId"] == "milk-id"
+    added_call = next(c for c in client.calls if c[0] == "silpo_update_cart_products")
+    assert added_call[1]["products"][0]["id"] == "milk-id"
     assert added_call[1]["products"][0]["quantity"] == 3
-    assert added_call[1]["products"][0]["addQuantity"] is False
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
 
 
@@ -754,7 +753,7 @@ def test_cart_edit_qty_flag_unknown_slug_errors_without_mutating(capsys, tmp_pat
     out = capsys.readouterr().out
     assert exit_code == 1
     assert "bread" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)
 
 
@@ -779,7 +778,7 @@ def test_cart_edit_qty_flag_accepts_fractional_values_for_weighted_items(capsys,
     assert "1.5" in out
     assert "0.5" in out
     assert "160.00" in out  # 320.0 * 0.5
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_update_cart_products")
     assert added_call[1]["products"][0]["quantity"] == 0.5
 
 
@@ -798,5 +797,5 @@ def test_cart_edit_qty_flag_non_numeric_value_errors_cleanly_without_mutating(ca
     out = capsys.readouterr().out
     assert exit_code == 1
     assert "--qty" in out
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
     assert all(call[0] != "silpo_remove_cart_products" for call in client.calls)

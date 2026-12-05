@@ -40,7 +40,7 @@ class FavoriteDeal:
     # Ticket 02 (smart-cart): the real product id, same id space as
     # TypicalItem.product_id / order history's "id" -- needed so smart-cart
     # can dedupe a favorited-and-discounted product against typical items and
-    # add it via silpo_add_or_update_cart_products. Not shown in format(),
+    # add it via silpo_add_cart_products. Not shown in format(),
     # which stays slug-based for cart edit --replace.
     product_id: str | None = None
 

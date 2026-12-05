@@ -64,11 +64,6 @@ Use `silpo-agent logout` to delete the locally cached login; your reorder
 history and other local data are preserved. Logout is local and does not
 revoke the authorization on Silpo's servers.
 
-**Cart editing limitation:** Silpo has changed its cart API. The current CLI
-still uses older cart mutation calls, so adding, updating, or removing cart
-items may fail until the CLI is updated for the new API. Viewing the cart and
-searching remain available.
-
 ## Commands
 
 `silpo-agent --help` lists them all; `<command> --help` has the flags and

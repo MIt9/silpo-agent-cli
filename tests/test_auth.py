@@ -235,33 +235,21 @@ def test_refresh_token_http_omits_absent_client_id(monkeypatch):
     assert "client_id" not in captured
 
 
-def test_bind_falls_back_to_free_port_when_default_is_taken():
+def test_bind_falls_back_to_free_port_when_default_is_taken(monkeypatch):
     import socket
-
     import silpo_agent.auth as auth_module
 
-    squatter = None
-    try:
-        squatter = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        squatter.bind(("127.0.0.1", auth_module.REDIRECT_PORT))
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as squatter:
+        squatter.bind(("127.0.0.1", 0))
         squatter.listen(1)
-    except OSError:
-        pass
-
-    try:
+        occupied_port = squatter.getsockname()[1]
+        monkeypatch.setattr(auth_module, "REDIRECT_PORT", occupied_port)
         httpd, redirect_uri = auth_module._bind_callback_server()
-    finally:
-        if squatter is not None:
-            squatter.close()
-
-    assert redirect_uri != auth_module.REDIRECT_URI
-    assert redirect_uri.startswith("http://localhost:")
-    assert redirect_uri.endswith("/callback")
-    port = int(redirect_uri.split(":")[2].split("/")[0])
-    assert port != auth_module.REDIRECT_PORT
-    probe = socket.create_connection(("127.0.0.1", port), timeout=5)
-    probe.close()
-    httpd.server_close()
+        try:
+            assert httpd.server_address[1] != occupied_port
+            assert redirect_uri == f"http://localhost:{httpd.server_address[1]}/callback"
+        finally:
+            httpd.server_close()
 
 
 def test_wait_for_redirect_returns_code_and_closes_port():

@@ -9,7 +9,7 @@ payable total (`CartContext.total_after_discounts`) plus the new items fits,
 if set -- otherwise just totals and reports. A reorder onto a non-empty
 cart counts what's already there against the budget, rather than treating
 `--budget` as a cap on the new items alone. Adds the (possibly trimmed) items via
-`silpo_add_or_update_cart_products` and reports what was added, trimmed, and
+`silpo_add_cart_products` and reports what was added, trimmed, and
 the total. Cart-only: never calls checkout/payment (CONTEXT.md's "Reorder
 flow -- cart-only scope").
 
@@ -21,18 +21,10 @@ live-verified):
   already made the `silpo_get_my_shopping_cart` -> `silpo_get_shopping_cart_by_id`
   round trip and carries `cart.shipments[0].products`), avoiding a
   duplicate network call.
-- `silpo_add_or_update_cart_products` takes `{"shoppingCartId", "products":
-  [{"productId", "companyId", "branchId", "quantity", "addQuantity", "comment"}]}`.
-  `companyId`/`branchId` come from the Typical Item (Order Aggregator, #16)
-  or a substitution/promo-resolved item; if either is missing (e.g. a
-  substituted item that didn't carry it through) this falls back to the
-  CartContext's own branch/company, since a cart's items all live under one
-  branch/company already. Each Typical Item is added at `item.quantity`
-  (defaults to 1) with `addQuantity=True` (adds to, rather than overwrites,
-  any existing quantity) -- most sources still leave this at the default 1,
-  but norm top-up items (see norm_top_up.py) carry a real computed quantity,
-  rounded via `round_to_step` for weighted goods.
-  `comment` is always null; nothing upstream produces one.
+- `silpo_add_cart_products` takes `{"shoppingCartId", "products":
+  [{"productId", "companyId", "branchId", "quantity"}]}`. It adds new
+  products only; existing product IDs are filtered before the call.
+  Company and branch fall back to the cart context when absent on an item.
 - Plastic-bag-style items (пакет / пакет з пакетів / пакет-майка) are
   always skipped before the add call, per the tool's own guidance -- see
   `_is_plastic_bag`. Matched case-insensitively on the item's `name`
@@ -51,6 +43,7 @@ import math
 from dataclasses import dataclass, field
 
 from silpo_agent.cart_context import CartContext
+from silpo_agent.auth import MCPError
 from silpo_agent.order_aggregator import TypicalItem
 
 _PLASTIC_BAG_KEYWORD = "пакет"
@@ -193,8 +186,8 @@ def write_cart(
     if not items_to_add:
         return CartReport(items_added=[], total=0.0, trimmed=trimmed)
 
-    client.call(
-        "silpo_add_or_update_cart_products",
+    response = client.call(
+        "silpo_add_cart_products",
         {
             "shoppingCartId": cart_context.shopping_cart_id,
             "products": [
@@ -203,12 +196,14 @@ def write_cart(
                     "companyId": item.company_id or cart_context.company_id,
                     "branchId": item.branch_id or cart_context.branch_id,
                     "quantity": item.quantity,
-                    "addQuantity": True,
                 }
                 for item in items_to_add
             ],
         },
     )
+
+    if isinstance(response, dict) and response.get("success") is False:
+        raise MCPError("Adding products failed; check your cart before retrying.")
 
     items_added = [(item.product_id, item.last_known_price) for item in items_to_add]
     total = sum(price for _, price in items_added)

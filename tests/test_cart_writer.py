@@ -36,7 +36,7 @@ def test_adds_typical_items_and_reports_total():
     report = write_cart(client, items, empty_context())
 
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -45,14 +45,12 @@ def test_adds_typical_items_and_reports_total():
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
                 },
                 {
                     "productId": "bread",
                     "companyId": "c1",
                     "branchId": "b1",
                     "quantity": 1,
-                    "addQuantity": True,
                 },
             ],
         },
@@ -101,7 +99,7 @@ def test_empty_existing_cart_proceeds_without_warning():
 
     assert prints == []
     assert report.aborted is False
-    assert any(call[0] == "silpo_add_or_update_cart_products" for call in client.calls)
+    assert any(call[0] == "silpo_add_cart_products" for call in client.calls)
 
 
 def test_non_empty_cart_warns_and_proceeds_on_confirmation():
@@ -117,7 +115,7 @@ def test_non_empty_cart_warns_and_proceeds_on_confirmation():
     assert any("cart" in message.lower() for message in prints)
     assert report.aborted is False
     assert report.items_added == [("milk", 45.0)]
-    assert any(call[0] == "silpo_add_or_update_cart_products" for call in client.calls)
+    assert any(call[0] == "silpo_add_cart_products" for call in client.calls)
 
 
 def test_non_empty_cart_aborts_cleanly_on_decline():
@@ -133,7 +131,7 @@ def test_non_empty_cart_aborts_cleanly_on_decline():
     assert report.aborted is True
     assert report.items_added == []
     assert report.total == 0.0
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_items_already_in_cart_are_not_re_added():
@@ -152,7 +150,7 @@ def test_items_already_in_cart_are_not_re_added():
     report = write_cart(client, items, context, input_fn=lambda prompt="": "y")
 
     assert report.items_added == [("bread", 30.0)]
-    added_call = next(call for call in client.calls if call[0] == "silpo_add_or_update_cart_products")
+    added_call = next(call for call in client.calls if call[0] == "silpo_add_cart_products")
     assert [p["productId"] for p in added_call[1]["products"]] == ["bread"]
 
 
@@ -169,7 +167,7 @@ def test_budget_trims_lowest_priority_items_to_fit():
     assert report.items_added == [("milk", 45.0), ("bread", 30.0)]
     assert report.total == 75.0
     assert report.trimmed == [("chips", 25.0)]
-    added_call = next(call for call in client.calls if call[0] == "silpo_add_or_update_cart_products")
+    added_call = next(call for call in client.calls if call[0] == "silpo_add_cart_products")
     assert [p["productId"] for p in added_call[1]["products"]] == ["milk", "bread"]
 
 
@@ -325,7 +323,7 @@ def test_trim_by_source_priority_already_spent_exceeds_budget_drops_everything()
 
 
 def test_plastic_bag_items_are_filtered_out_silently():
-    """Tool guidance for silpo_add_or_update_cart_products: always
+    """Tool guidance for silpo_add_cart_products: always
     ignore/skip plastic bags. A plastic bag can legitimately show up as a
     Typical Item from order history (docs/mcp_schema.md's online-orders
     example lists "Пакет біорозкладний 3 кг" etc.) -- it must never reach
@@ -357,7 +355,7 @@ def test_plastic_bag_items_are_filtered_out_silently():
 
     assert report.items_added == [("milk", 45.0)]
     assert report.trimmed == []
-    added_call = next(call for call in client.calls if call[0] == "silpo_add_or_update_cart_products")
+    added_call = next(call for call in client.calls if call[0] == "silpo_add_cart_products")
     assert [p["productId"] for p in added_call[1]["products"]] == ["milk"]
 
 
@@ -373,7 +371,7 @@ def test_plastic_bag_only_typical_items_results_in_no_add_call():
 
     assert report.items_added == []
     assert report.total == 0.0
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_item_quantity_is_sent_to_cart():
@@ -391,7 +389,7 @@ def test_item_quantity_is_sent_to_cart():
 
     write_cart(client, items, empty_context())
 
-    added_call = next(call for call in client.calls if call[0] == "silpo_add_or_update_cart_products")
+    added_call = next(call for call in client.calls if call[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["quantity"] == 2.5
 
 
@@ -426,6 +424,6 @@ def test_item_without_company_or_branch_falls_back_to_cart_context():
 
     write_cart(client, items, empty_context(company_id="ctx-c", branch_id="ctx-b"))
 
-    added_call = next(call for call in client.calls if call[0] == "silpo_add_or_update_cart_products")
+    added_call = next(call for call in client.calls if call[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["companyId"] == "ctx-c"
     assert added_call[1]["products"][0]["branchId"] == "ctx-b"

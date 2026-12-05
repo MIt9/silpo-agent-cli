@@ -3,19 +3,9 @@ optimizer.md's Cart Editor section / issue #30). The only capability in this
 project besides `reorder` itself that mutates the real cart outside the
 reorder pipeline.
 
-Real schema (see docs/mcp_schema.md's "Cart tools" section, live-verified):
-- `silpo_remove_cart_products({"shoppingCartId", "products": [{"productId"}]})`
-- `silpo_add_or_update_cart_products` -- same real payload shape
-  `cart_writer.py` already established: `{"shoppingCartId", "products":
-  [{"productId", "companyId", "branchId", "quantity", "addQuantity",
-  "comment"}]}`. There is no separate "swap this line for a different
-  product" call -- remove-then-add is the only way to do that (see
-  `swap_cart_item`). Changing an *existing* line's quantity in place doesn't
-  need a remove at all, though: `cart_writer.py`'s own doc note says
-  `addQuantity: True` "adds to, rather than overwrites, any existing
-  quantity" -- the corollary, confirmed by `set_cart_item_quantity` below, is
-  that `addQuantity: False` with the line's own `productId` overwrites it,
-  i.e. sets the absolute quantity.
+Silpo cart tools use separate operations: additions accept product IDs,
+while quantity updates and removals require the cart line ID. A swap removes
+the old line and adds a new product, with best-effort rollback on failure.
 
 Products are addressed by **slug**, not by product id (issue #50) -- see
 `resolve_product_by_slug` below and docs/mcp_schema.md's issue #50 section.
@@ -151,9 +141,16 @@ def resolve_product_by_slug(client, cart_context: CartContext, slug: str) -> dic
     return response.get("product") or None
 
 
-def _add_call(client, cart_context: CartContext, product_id: str, company_id, branch_id, quantity, add_quantity: bool = True):
-    return client.call(
-        "silpo_add_or_update_cart_products",
+def _cart_call(client, tool, args):
+    result = client.call(tool, args)
+    if isinstance(result, dict) and result.get("success") is False:
+        raise CartEditError(f"{tool} failed; check your cart before retrying.")
+    return result
+
+
+def _add_call(client, cart_context: CartContext, product_id: str, company_id, branch_id, quantity):
+    return _cart_call(client,
+        "silpo_add_cart_products",
         {
             "shoppingCartId": cart_context.shopping_cart_id,
             "products": [
@@ -162,7 +159,6 @@ def _add_call(client, cart_context: CartContext, product_id: str, company_id, br
                     "companyId": company_id,
                     "branchId": branch_id,
                     "quantity": quantity,
-                    "addQuantity": add_quantity,
                 }
             ],
         },
@@ -196,6 +192,9 @@ def swap_cart_item(client, cart_context: CartContext, old_slug: str, new_product
         raise CartEditError(f"{old_slug!r} is not in your cart.")
 
     old_product_id = old_item.get("productId")
+    old_line_id = old_item.get("id")
+    if not old_line_id or not old_product_id:
+        raise CartEditError("Cart line is missing an identifier; cannot replace it safely.")
     new_id = new_product.get("id") or new_product.get("productId")
     if not new_id:
         raise CartEditError("Replacement product has no id; cannot add to cart.")
@@ -206,9 +205,9 @@ def swap_cart_item(client, cart_context: CartContext, old_slug: str, new_product
     old_branch_id = old_item.get("branchId") or cart_context.branch_id
     quantity = old_item.get("quantity") or 1
 
-    client.call(
+    _cart_call(client,
         "silpo_remove_cart_products",
-        {"shoppingCartId": cart_context.shopping_cart_id, "products": [{"productId": old_product_id}]},
+        {"shoppingCartId": cart_context.shopping_cart_id, "products": [{"id": old_line_id}]},
     )
 
     try:
@@ -236,8 +235,7 @@ def add_cart_item(client, cart_context: CartContext, new_product: dict, quantity
 
     Raises `CartEditError` -- making zero MCP calls -- if the product has no
     id, or if its productId already matches a line already in the cart:
-    reorder's `addQuantity=True` blindly re-adding an already-present item
-    silently doubled its quantity (see cart_writer.py's dedupe fix), and
+    Adding an already-present item is rejected by the API, and
     --add must not repeat that mistake. Point the user at --replace or
     reorder instead, rather than guessing whether they wanted +N."""
     new_id = new_product.get("id") or new_product.get("productId")
@@ -272,10 +270,13 @@ def set_cart_item_quantity(client, cart_context: CartContext, slug: str, quantit
         raise CartEditError(f"{slug!r} is not in your cart.")
 
     old_quantity = item.get("quantity") or 0
-    company_id = item.get("companyId") or cart_context.company_id
-    branch_id = item.get("branchId") or cart_context.branch_id
-
-    _add_call(client, cart_context, item.get("productId"), company_id, branch_id, quantity, add_quantity=False)
+    line_id = item.get("id")
+    if not line_id:
+        raise CartEditError("Cart line is missing its identifier; cannot update it safely.")
+    _cart_call(client, "silpo_update_cart_products", {
+        "shoppingCartId": cart_context.shopping_cart_id,
+        "products": [{"id": line_id, "quantity": quantity}],
+    })
 
     return CartEditResult(
         removed_slug=None,
@@ -295,9 +296,12 @@ def remove_cart_item(client, cart_context: CartContext, slug: str) -> CartEditRe
     if item is None:
         raise CartEditError(f"{slug!r} is not in your cart.")
 
-    client.call(
+    if not item.get("id"):
+        raise CartEditError("Cart line is missing its identifier; cannot remove it safely.")
+
+    _cart_call(client,
         "silpo_remove_cart_products",
-        {"shoppingCartId": cart_context.shopping_cart_id, "products": [{"productId": item.get("productId")}]},
+        {"shoppingCartId": cart_context.shopping_cart_id, "products": [{"id": item["id"]}]},
     )
 
     return CartEditResult(

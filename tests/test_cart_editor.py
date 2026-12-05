@@ -31,7 +31,7 @@ def cart_context(products=None, shopping_cart_id="cart-1", branch_id="b1", compa
         timeslot_start="2026-08-04T10:00:00",
         timeslot_end="2026-08-04T12:00:00",
         validations=[],
-        products=products or [],
+        products=[{**p, "id": "line-" + p.get("productId", "missing")} for p in (products or [])],
     )
 
 
@@ -107,10 +107,10 @@ def test_swap_cart_item_removes_old_and_adds_new():
     assert result.added_price == 55.0
     assert (
         "silpo_remove_cart_products",
-        {"shoppingCartId": "cart-1", "products": [{"productId": "milk"}]},
+        {"shoppingCartId": "cart-1", "products": [{"id": "line-milk"}]},
     ) in client.calls
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
@@ -119,14 +119,13 @@ def test_swap_cart_item_removes_old_and_adds_new():
                     "companyId": "c2",
                     "branchId": "b2",
                     "quantity": 1,
-                    "addQuantity": True,
                 }
             ],
         },
     ) in client.calls
     # remove must happen before add
     tool_order = [tool for tool, _ in client.calls]
-    assert tool_order.index("silpo_remove_cart_products") < tool_order.index("silpo_add_or_update_cart_products")
+    assert tool_order.index("silpo_remove_cart_products") < tool_order.index("silpo_add_cart_products")
 
 
 def test_swap_cart_item_takes_a_slug_and_removes_by_the_lines_product_id():
@@ -153,7 +152,7 @@ def test_swap_cart_item_takes_a_slug_and_removes_by_the_lines_product_id():
     assert result.added_slug == "oat-milk"
     assert (
         "silpo_remove_cart_products",
-        {"shoppingCartId": "cart-1", "products": [{"productId": "1ed0762e-b3f9-6ca8-bdbf-dd63763181f9"}]},
+        {"shoppingCartId": "cart-1", "products": [{"id": "line-1ed0762e-b3f9-6ca8-bdbf-dd63763181f9"}]},
     ) in client.calls
 
 
@@ -198,7 +197,7 @@ def test_swap_cart_item_preserves_old_quantity():
 
     swap_cart_item(client, context, "milk", new_product)
 
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["quantity"] == 3
 
 
@@ -213,7 +212,7 @@ def test_swap_cart_item_falls_back_to_cart_context_branch_and_company():
 
     swap_cart_item(client, context, "milk", new_product)
 
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["companyId"] == "ctx-c"
     assert added_call[1]["products"][0]["branchId"] == "ctx-b"
 
@@ -234,7 +233,7 @@ def test_swap_cart_item_old_id_not_in_cart_raises_and_makes_no_calls():
 
 def test_swap_cart_item_add_failure_after_remove_rolls_back_and_raises_clear_error():
     """If silpo_remove_cart_products succeeds but the following
-    silpo_add_or_update_cart_products fails, the old item must not simply
+    silpo_add_cart_products fails, the old item must not simply
     vanish -- swap_cart_item attempts a best-effort re-add of the old item
     (same productId/companyId/branchId/quantity just removed) before
     raising, and the error message says what happened."""
@@ -246,7 +245,7 @@ def test_swap_cart_item_add_failure_after_remove_rolls_back_and_raises_clear_err
         return {"success": True}
 
     client = FakeClient(
-        {"silpo_remove_cart_products": {"success": True}, "silpo_add_or_update_cart_products": add_response}
+        {"silpo_remove_cart_products": {"success": True}, "silpo_add_cart_products": add_response}
     )
     new_product = {"id": "oat-milk", "companyId": "c2", "branchId": "b2", "price": 55.0}
 
@@ -258,7 +257,7 @@ def test_swap_cart_item_add_failure_after_remove_rolls_back_and_raises_clear_err
         assert "milk" in message
         assert "restored" in message or "restore" in message
 
-    add_calls = [c for c in client.calls if c[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [c for c in client.calls if c[0] == "silpo_add_cart_products"]
     assert len(add_calls) == 2
     assert add_calls[0][1]["products"][0]["productId"] == "oat-milk"
     # rollback re-adds the OLD item with its original line's context/quantity
@@ -276,7 +275,7 @@ def test_swap_cart_item_add_and_rollback_both_fail_reports_inconsistent_state():
         raise MCPError("add failed")
 
     client = FakeClient(
-        {"silpo_remove_cart_products": {"success": True}, "silpo_add_or_update_cart_products": add_response}
+        {"silpo_remove_cart_products": {"success": True}, "silpo_add_cart_products": add_response}
     )
     new_product = {"id": "oat-milk", "companyId": "c2", "branchId": "b2", "price": 55.0}
 
@@ -289,7 +288,7 @@ def test_swap_cart_item_add_and_rollback_both_fail_reports_inconsistent_state():
         assert "manually" in message or "may be missing" in message
 
     # rollback was still attempted even though it too failed
-    add_calls = [c for c in client.calls if c[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [c for c in client.calls if c[0] == "silpo_add_cart_products"]
     assert len(add_calls) == 2
 
 
@@ -320,11 +319,11 @@ def test_add_cart_item_adds_a_new_line_quantity_one():
     assert result.added_slug == "oat-milk"
     assert result.added_price == 55.0
     assert (
-        "silpo_add_or_update_cart_products",
+        "silpo_add_cart_products",
         {
             "shoppingCartId": "cart-1",
             "products": [
-                {"productId": "oat-milk", "companyId": "c2", "branchId": "b2", "quantity": 1, "addQuantity": True}
+                {"productId": "oat-milk", "companyId": "c2", "branchId": "b2", "quantity": 1}
             ],
         },
     ) in client.calls
@@ -338,7 +337,7 @@ def test_add_cart_item_uses_the_given_quantity():
 
     add_cart_item(client, context, new_product, quantity=2)
 
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["quantity"] == 2
 
 
@@ -349,7 +348,7 @@ def test_add_cart_item_falls_back_to_cart_context_branch_and_company():
 
     add_cart_item(client, context, new_product)
 
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_add_cart_products")
     assert added_call[1]["products"][0]["companyId"] == "ctx-c"
     assert added_call[1]["products"][0]["branchId"] == "ctx-b"
 
@@ -413,9 +412,9 @@ def test_remove_cart_item_removes_the_line():
     assert result.added_slug is None
     assert (
         "silpo_remove_cart_products",
-        {"shoppingCartId": "cart-1", "products": [{"productId": "milk-uuid"}]},
+        {"shoppingCartId": "cart-1", "products": [{"id": "line-milk-uuid"}]},
     ) in client.calls
-    assert all(call[0] != "silpo_add_or_update_cart_products" for call in client.calls)
+    assert all(call[0] != "silpo_add_cart_products" for call in client.calls)
 
 
 def test_remove_cart_item_unknown_slug_raises_before_any_call():
@@ -444,21 +443,7 @@ def test_set_cart_item_quantity_sets_the_absolute_value_not_a_delta():
 
     result = set_cart_item_quantity(client, context, "milk", 3)
 
-    assert (
-        "silpo_add_or_update_cart_products",
-        {
-            "shoppingCartId": "cart-1",
-            "products": [
-                {
-                    "productId": "milk-id",
-                    "companyId": "c1",
-                    "branchId": "b1",
-                    "quantity": 3,
-                    "addQuantity": False,
-                }
-            ],
-        },
-    ) in client.calls
+    assert ("silpo_update_cart_products", {"shoppingCartId": "cart-1", "products": [{"id": "line-milk-id", "quantity": 3}]}) in client.calls
     assert result.old_quantity == 1
     assert result.new_quantity == 3
     assert result.added_price == 49.9
@@ -478,10 +463,25 @@ def test_set_cart_item_quantity_accepts_fractional_values_for_weighted_items():
 
     result = set_cart_item_quantity(client, context, "gulyash", 0.5)
 
-    added_call = next(c for c in client.calls if c[0] == "silpo_add_or_update_cart_products")
+    added_call = next(c for c in client.calls if c[0] == "silpo_update_cart_products")
     assert added_call[1]["products"][0]["quantity"] == 0.5
     assert result.old_quantity == 1.5
     assert result.new_quantity == 0.5
+
+
+def test_mutations_reject_missing_cart_line_id():
+    import pytest
+
+    context = cart_context(products=[{"productId": "product", "slug": "item", "quantity": 1}])
+    context.products[0].pop("id")
+    client = FakeClient()
+    with pytest.raises(CartEditError):
+        set_cart_item_quantity(client, context, "item", 2)
+    with pytest.raises(CartEditError):
+        remove_cart_item(client, context, "item")
+    with pytest.raises(CartEditError):
+        swap_cart_item(client, context, "item", {"id": "replacement"})
+    assert client.calls == []
 
 
 # --- search_replacement_candidates -------------------------------------

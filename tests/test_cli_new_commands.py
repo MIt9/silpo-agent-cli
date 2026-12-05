@@ -204,7 +204,7 @@ def test_smart_cart_fill_to_ignores_cart_dupes_in_projection(capsys, tmp_path):
     out = capsys.readouterr().out
     assert exit_code == 0
     assert "nothing to fill" not in out
-    add_calls = [call for call in client.calls if call[0] == "silpo_add_or_update_cart_products"]
+    add_calls = [call for call in client.calls if call[0] == "silpo_add_cart_products"]
     assert len(add_calls) == 1
     added_ids = [p["productId"] for p in add_calls[0][1]["products"]]
     assert "py" in added_ids
