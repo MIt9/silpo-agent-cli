@@ -105,31 +105,32 @@ def test_first_run_with_no_stored_token_triggers_browser_login():
     assert token_store.load() == fresh_token
 
 
-def test_token_store_round_trips_through_keyring(monkeypatch, tmp_path):
-    saved = {}
-
-    monkeypatch.setattr(
-        "silpo_agent.auth.keyring.get_password", lambda s, u: saved.get((s, u))
-    )
-    monkeypatch.setattr(
-        "silpo_agent.auth.keyring.set_password",
-        lambda s, u, v: saved.__setitem__((s, u), v),
-    )
-
-    store = TokenStore(service="test-service", username="test-user", file_path=str(tmp_path / "token.json"))
+def test_token_store_file_round_trip_and_permissions(tmp_path):
+    path = tmp_path / "token.json"
+    path.write_text("{}")
+    path.chmod(0o644)
+    store = TokenStore(file_path=str(path))
+    token = {"access_token": "example", "expires_at": 123.0}
+    store.save(token)
+    assert store.load() == token
+    assert path.stat().st_mode & 0o777 == 0o600
+    store.clear()
     assert store.load() is None
-
-    store.save({"access_token": "abc", "refresh_token": "r", "expires_at": 123.0})
-
-    assert store.load() == {"access_token": "abc", "refresh_token": "r", "expires_at": 123.0}
+    store.clear()
 
 
-def test_token_store_load_returns_none_for_corrupt_value(monkeypatch, tmp_path):
-    monkeypatch.setattr("silpo_agent.auth.keyring.get_password", lambda s, u: "not-json")
+def test_token_store_load_returns_none_for_corrupt_value(tmp_path):
+    path = tmp_path / "token.json"
+    path.write_text("not-json")
+    assert TokenStore(file_path=str(path)).load() is None
 
-    store = TokenStore(service="test-service", username="test-user", file_path=str(tmp_path / "token.json"))
 
-    assert store.load() is None
+def test_token_store_save_failure_is_reported(tmp_path):
+    import pytest
+    path = tmp_path / "directory"
+    path.mkdir()
+    with pytest.raises(OSError):
+        TokenStore(file_path=str(path)).save({"access_token": "example"})
 
 
 def test_expired_token_refresh_carries_stored_client_id():
@@ -334,66 +335,8 @@ def test_register_client_sends_bound_redirect_uri(monkeypatch):
     assert captured["redirect_uris"] == ["http://localhost:54321/callback"]
 
 
-def test_token_store_falls_back_to_file_when_keyring_fails(monkeypatch, tmp_path):
-    import keyring.errors
-
-    import silpo_agent.auth as auth_module
-
-    def boom(*a, **k):
-        raise keyring.errors.PasswordSetError("locked")
-
-    monkeypatch.setattr(auth_module.keyring, "get_password", boom)
-    monkeypatch.setattr(auth_module.keyring, "set_password", boom)
-
-    store = auth_module.TokenStore(
-        service="test-service", username="test-user", file_path=str(tmp_path / "token.json")
-    )
-    token = {"access_token": "abc", "refresh_token": "r", "expires_at": 123.0, "client_id": "cid-1"}
-
-    store.save(token)
-
-    assert store.load() == token
-    assert (tmp_path / "token.json").stat().st_mode & 0o777 == 0o600
-
-
-def test_token_store_prefers_keyring_over_stale_file(monkeypatch, tmp_path):
-    import silpo_agent.auth as auth_module
-
-    file_path = tmp_path / "token.json"
-    file_path.write_text('{"access_token": "stale"}')
-    monkeypatch.setattr(
-        auth_module.keyring, "get_password", lambda s, u: '{"access_token": "fresh"}'
-    )
-
-    store = auth_module.TokenStore(
-        service="test-service", username="test-user", file_path=str(file_path)
-    )
-
-    assert store.load() == {"access_token": "fresh"}
-
-
-def test_token_store_clear_wipes_keyring_and_file(monkeypatch, tmp_path):
-    import silpo_agent.auth as auth_module
-
-    deleted = []
-    file_path = tmp_path / "token.json"
-    file_path.write_text("{}")
-    monkeypatch.setattr(
-        auth_module.keyring, "delete_password", lambda s, u: deleted.append((s, u))
-    )
-
-    auth_module.TokenStore(
-        service="test-service", username="test-user", file_path=str(file_path)
-    ).clear()
-
-    assert deleted == [("test-service", "test-user")]
-    assert not file_path.exists()
-
-
 def test_repeated_calls_share_one_login_when_store_loses_writes():
-    """Regression for the live double-login: the store can accept a save yet
-    return nothing on the next load (keychain write/read asymmetry), so the
-    client must reuse the in-process token instead of logging in per call."""
+    """Reuse the in-process token if the store cannot return a saved token."""
     import silpo_agent.auth as auth_module
 
     logins = []
@@ -426,52 +369,6 @@ def test_repeated_calls_share_one_login_when_store_loses_writes():
     assert len(logins) == 1
 
 
-def test_save_mirrors_to_both_backends(monkeypatch, tmp_path):
-    import json
-
-    import silpo_agent.auth as auth_module
-
-    saved = {}
-    monkeypatch.setattr(
-        auth_module.keyring, "set_password", lambda s, u, v: saved.__setitem__((s, u), v)
-    )
-    monkeypatch.setattr(auth_module.keyring, "get_password", lambda s, u: None)
-
-    file_path = tmp_path / "token.json"
-    store = auth_module.TokenStore(
-        service="test-service", username="test-user", file_path=str(file_path)
-    )
-    token = {"access_token": "abc", "refresh_token": "r", "expires_at": 123.0}
-
-    store.save(token)
-
-    assert json.loads(saved[("test-service", "test-user")]) == token
-    assert json.loads(file_path.read_text()) == token
-
-
-def test_load_takes_freshest_across_backends(monkeypatch, tmp_path):
-    import silpo_agent.auth as auth_module
-
-    file_path = tmp_path / "token.json"
-    file_path.write_text('{"access_token": "file-fresh", "expires_at": 9999.0}')
-    monkeypatch.setattr(
-        auth_module.keyring,
-        "get_password",
-        lambda s, u: '{"access_token": "chain-stale", "expires_at": 1000.0}',
-    )
-
-    store = auth_module.TokenStore(
-        service="test-service", username="test-user", file_path=str(file_path)
-    )
-    assert store.load()["access_token"] == "file-fresh"
-
-    file_path.write_text('{"access_token": "file-stale", "expires_at": 500.0}')
-    monkeypatch.setattr(
-        auth_module.keyring,
-        "get_password",
-        lambda s, u: '{"access_token": "chain-fresh", "expires_at": 9999.0}',
-    )
-    assert store.load()["access_token"] == "chain-fresh"
 import json
 
 import silpo_agent.auth as auth_module

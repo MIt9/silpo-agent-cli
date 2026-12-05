@@ -22,8 +22,8 @@ from importlib.metadata import version
 
 from silpo_agent.address_resolver import resolve_address
 from silpo_agent.auth import AuthError, MCPClient, MCPError, TokenStore
+from silpo_agent.update import update_cli
 
-import keyring.errors
 from silpo_agent.cart_context import (
     confirm_no_blocking_validations,
     errors_are_only_stale_timeslot,
@@ -121,16 +121,6 @@ def _report_auth_error(exc: AuthError) -> int:
 
 def _report_mcp_error(exc: MCPError) -> int:
     print(f"Error: Silpo request failed: {_format_mcp_error(exc)}", file=sys.stderr)
-    return 1
-
-
-def _report_keyring_error(exc: Exception) -> int:
-    print(f"Error: couldn't access the OS keychain: {exc}", file=sys.stderr)
-    print(
-        "Unlock the login keychain and approve the access prompt, then run again. "
-        "If it persists, run 'silpo-agent clear-context --yes' to reset local state.",
-        file=sys.stderr,
-    )
     return 1
 
 
@@ -954,7 +944,7 @@ def _run_loyalty(client, print_fn) -> int:
 
 _TOP_LEVEL_EPILOG = """\
 First run triggers a one-time browser login (OAuth2.1+PKCE against
-mcp.silpo.ua); the token is cached in your OS keyring afterward, so
+mcp.silpo.ua); the token is cached in a local file afterward, so
 later runs don't re-prompt until it expires.
 
 running with no subcommand is the same as 'cart': shows your current real
@@ -973,6 +963,9 @@ commands:
   smart-cart      reorder, plus discounted favorites and a norm top-up (--people/--basket-type/--budget/--fill-to)
   delivery        explicitly set your delivery address, delivery type, and timeslot
   clear-context   wipe your local reorder history, substitution memory, and cached login
+  update          update the installed CLI
+  login           sign in or refresh the cached login
+  logout          remove the locally cached login
   coupons         list your active loyalty coupons (read-only)
   deals           show the best current store-wide discounts (read-only)
   favorites-deals list your favorited products currently on discount (read-only)
@@ -982,7 +975,7 @@ run 'silpo-agent reorder --help' for reorder's flags and examples.
 
 _CLEAR_CONTEXT_EPILOG = """\
 deletes the local Reorder Log and Substitution Memory (~/.silpo-agent/
-reorder_log.json) and the cached OAuth token in your OS keyring, after
+reorder_log.json) and the cached OAuth token in its local file, after
 asking for confirmation -- declining leaves everything untouched. Never
 touches your real Silpo cart or the Silpo servers (no MCP calls). The next
 command that needs a token triggers a fresh browser login.
@@ -1488,9 +1481,43 @@ def main(
         "your promo codes, and certificates with expiry. Read-only, never touches the cart.",
     )
 
+    subparsers.add_parser(
+        "update", help="Update the installed CLI",
+        description="Update silpo-agent-cli using pipx, uv tool, or pip. "
+        "For uvx, use 'uvx --refresh --from silpo-agent-cli silpo-agent'. "
+        "Editable and custom-source installations must be updated from their original source.",
+    )
+    subparsers.add_parser(
+        "login", help="Sign in to Silpo",
+        description="Sign in through the browser, refresh an expired login, or reuse a valid login. "
+        "The OAuth token is stored in ~/.silpo-agent/token.json with owner-only permissions.",
+    )
+    subparsers.add_parser(
+        "logout", help="Remove the locally cached login",
+        description="Delete the local OAuth token without removing reorder history or other local data. "
+        "This does not revoke authorization on Silpo's servers; the next request will require login.",
+    )
+
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "update":
+            return update_cli(print_fn)
+
+        if args.command == "login":
+            auth_client = client or MCPClient(token_store=token_store)
+            auth_client.authenticate()
+            print_fn("Logged in to Silpo.")
+            return 0
+
+        if args.command == "logout":
+            if client is not None and (token_store is None or getattr(client, "token_store", None) is token_store):
+                client.logout()
+            else:
+                (token_store or TokenStore()).clear()
+            print_fn("Logged out locally.")
+            return 0
+
         if args.command is None:
             return _run_cart(client or MCPClient(), log_store or ReorderLogStore(), input_fn, print_fn)
 
@@ -1610,8 +1637,6 @@ def main(
         return _report_auth_error(exc)
     except MCPError as exc:
         return _report_mcp_error(exc)
-    except keyring.errors.KeyringError as exc:
-        return _report_keyring_error(exc)
     except (KeyboardInterrupt, EOFError):
         print_fn("Aborted.")
         return 1

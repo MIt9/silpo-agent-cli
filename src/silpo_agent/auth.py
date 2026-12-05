@@ -1,5 +1,5 @@
 """MCP Client / Auth: OAuth2.1+PKCE browser login against the Silpo MCP
-server, OS keyring token storage, refresh-on-expiry, and a single
+server, local file token storage, refresh-on-expiry, and a single
 `call(tool, args)` wrapper used by every other module for all silpo_* tool
 calls.
 
@@ -21,8 +21,6 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-import keyring
-
 SERVER_URL = "https://mcp.silpo.ua/mcp"
 AUTHORIZE_URL = "https://mcp.silpo.ua/authorize"
 TOKEN_URL = "https://mcp.silpo.ua/token"
@@ -34,10 +32,6 @@ REDIRECT_PORT = 8765
 # block this one did, so this may be a distinguishing factor worth testing.
 REDIRECT_URI = f"http://localhost:{REDIRECT_PORT}/callback"
 
-KEYRING_SERVICE = "silpo-agent"
-KEYRING_USERNAME = "mcp-token"
-
-
 class MCPError(Exception):
     pass
 
@@ -47,78 +41,23 @@ class AuthError(Exception):
 
 
 class TokenStore:
-    """Wraps the OS keyring (via the `keyring` package) as JSON-serialized
-    token storage, mirrored to a 0600 file. This is the mockable system
-    boundary for auth persistence.
+    """Persist OAuth tokens in a private local JSON file."""
 
-    Live cases (2026-10-09): macOS keychain writes can fail outright
-    (`PasswordSetError: -25244`) after a successful browser login, and --
-    worse -- writes can succeed while reads are denied for the same binary,
-    stranding the token and forcing a second browser login in the same run.
-    Every save mirrors to both backends; every load takes the freshest token
-    found in either. `clear` wipes both.
-    """
-
-    def __init__(
-        self,
-        service: str = KEYRING_SERVICE,
-        username: str = KEYRING_USERNAME,
-        file_path: str | None = None,
-    ):
-        self.service = service
-        self.username = username
+    def __init__(self, file_path: str | None = None):
         self.file_path = file_path or os.path.join(os.path.expanduser("~"), ".silpo-agent", "token.json")
 
     def load(self) -> dict | None:
-        """Freshest token wins across both backends: a save always mirrors
-        to both, but either write can fail independently (keychain denied
-        while the file lands, or vice versa) -- trusting only one side can
-        strand a fresh token where the next load never looks."""
-        keychain_token = self._load_keychain()
         file_token = self._load_file()
-        candidates = [t for t in (keychain_token, file_token) if t and t.get("access_token")]
-        if not candidates:
-            return None
-        return max(candidates, key=lambda t: t.get("expires_at") or 0)
+        return file_token if isinstance(file_token, dict) and file_token.get("access_token") else None
 
     def save(self, token: dict) -> None:
-        """Mirror to both backends so a later load finds the token no matter
-        which side is readable (live case: keychain writes succeed but reads
-        are denied for this binary, stranding the token and forcing a second
-        browser login in the same run)."""
-        keychain_error: Exception | None = None
-        try:
-            keyring.set_password(self.service, self.username, json.dumps(token))
-        except keyring.errors.KeyringError as exc:
-            keychain_error = exc
-        try:
-            self._save_file(json.dumps(token))
-        except OSError:
-            if keychain_error is not None:
-                raise keychain_error
-        return None
+        self._save_file(json.dumps(token))
 
     def clear(self) -> None:
         try:
-            keyring.delete_password(self.service, self.username)
-        except keyring.errors.PasswordDeleteError:
-            pass
-        try:
             os.remove(self.file_path)
-        except OSError:
+        except FileNotFoundError:
             pass
-
-    def _load_keychain(self) -> dict | None:
-        try:
-            raw = keyring.get_password(self.service, self.username)
-        except keyring.errors.KeyringError:
-            return None
-        if not raw:
-            return None
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return None
 
     def _load_file(self) -> dict | None:
         try:
@@ -128,9 +67,10 @@ class TokenStore:
             return None
 
     def _save_file(self, payload: str) -> None:
-        os.makedirs(os.path.dirname(self.file_path), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(self.file_path)), exist_ok=True)
         fd = os.open(self.file_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
         try:
+            os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(payload)
         except BaseException:
@@ -362,11 +302,17 @@ class MCPClient:
         access_token = self._ensure_token()
         return self.call_tool_http(self.server_url, tool, args or {}, access_token)
 
+    def authenticate(self) -> None:
+        """Ensure a usable login without exposing the token to the caller."""
+        self._ensure_token()
+
+    def logout(self) -> None:
+        """Remove the local login and discard the in-memory token."""
+        self.token_store.clear()
+        self._cached_token = None
+
     def _ensure_token(self) -> str:
-        # Process-lifetime cache: a command makes many tool calls, and the
-        # store can lie between them (live case: keychain writes succeed but
-        # reads are denied, so a second load right after save finds nothing
-        # and triggers a second browser login in the same run).
+        # Reuse the token across tool calls during the same command.
         if (
             self._cached_token is not None
             and self._cached_token.get("access_token")

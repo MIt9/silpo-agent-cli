@@ -1,6 +1,6 @@
 [project]
 name = "silpo-agent-cli"
-version = "0.4.6"
+version = "0.5.0"
 description = "Personal CLI wrapper over the Silpo MCP server"
 readme = "README.md"
 license = "MIT"
@@ -8,9 +8,7 @@ authors = [
     { name = "d.bilukcha", email = "3037823+MIt9@users.noreply.github.com" }
 ]
 requires-python = ">=3.11"
-dependencies = [
-    "keyring>=25.7.0",
-]
+dependencies = []
 
 [project.scripts]
 silpo-agent = "silpo_agent.cli:main"

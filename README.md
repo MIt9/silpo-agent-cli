@@ -49,11 +49,20 @@ Hacking on the repo itself? Clone it, `uv sync`, and use `uv run
 silpo-agent` wherever the docs say `silpo-agent` (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+Run `silpo-agent update` to update an installation managed by pipx, uv tool,
+or pip. For the temporary `uvx` invocation above, use
+`uvx --refresh --from silpo-agent-cli silpo-agent` instead. Editable and
+custom-source installations should be updated using their original source.
+
 The first command that needs the server opens a browser once for an
-OAuth2.1+PKCE login. After that the token is mirrored between your OS
-keyring and `~/.silpo-agent/token.json` (either side may fail on locked-down
-machines -- the freshest copy wins) and you won't be asked again until it
-expires.
+OAuth2.1+PKCE login. After that the token is stored in
+`~/.silpo-agent/token.json` with owner-only permissions, and you won't be
+asked again until it expires.
+
+Use `silpo-agent login` to sign in explicitly or refresh an expired login.
+Use `silpo-agent logout` to delete the locally cached login; your reorder
+history and other local data are preserved. Logout is local and does not
+revoke the authorization on Silpo's servers.
 
 ## Commands
 
@@ -274,7 +283,7 @@ silpo-agent clear-context --yes    # skip the confirmation prompt
 ```
 
 Wipes the local Reorder Log and Substitution Memory, and clears the cached
-OAuth token from your OS keyring — a full reset that also logs you out. The
+OAuth token from its local file — a full reset that also logs you out. The
 next command needing a token triggers a fresh browser login. Never touches
 your real Silpo cart or calls the MCP server.
 
