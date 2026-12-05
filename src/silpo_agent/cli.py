@@ -964,7 +964,7 @@ commands:
   delivery        explicitly set your delivery address, delivery type, and timeslot
   clear-context   wipe your local reorder history, substitution memory, and cached login
   update          update the installed CLI
-  login           sign in or refresh the cached login
+  login           sign in through the browser
   logout          remove the locally cached login
   coupons         list your active loyalty coupons (read-only)
   deals           show the best current store-wide discounts (read-only)
@@ -1489,7 +1489,7 @@ def main(
     )
     subparsers.add_parser(
         "login", help="Sign in to Silpo",
-        description="Sign in through the browser, refresh an expired login, or reuse a valid login. "
+        description="Sign in again through the browser, replacing the cached login after success. "
         "The OAuth token is stored in ~/.silpo-agent/token.json with owner-only permissions.",
     )
     subparsers.add_parser(

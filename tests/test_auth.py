@@ -294,6 +294,60 @@ def test_wait_for_redirect_returns_code_and_closes_port():
         pass
 
 
+def test_wait_for_redirect_ignores_unrelated_requests():
+    import http.client
+    import threading
+    import silpo_agent.auth as auth_module
+
+    httpd, _ = auth_module._bind_callback_server()
+    port = httpd.server_address[1]
+    statuses = []
+
+    def requests():
+        for path in ("/favicon.ico", "/callback?code=example&state=expected"):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", path)
+            response = conn.getresponse()
+            statuses.append(response.status)
+            response.read()
+            conn.close()
+
+    thread = threading.Thread(target=requests)
+    thread.start()
+    try:
+        assert auth_module._wait_for_redirect(httpd, "expected") == "example"
+    finally:
+        thread.join(timeout=10)
+    assert statuses == [404, 200]
+
+
+def test_callback_page_explains_next_step_without_exposing_code():
+    import http.client
+    import threading
+    import silpo_agent.auth as auth_module
+
+    httpd, _ = auth_module._bind_callback_server()
+    responses = []
+
+    def request():
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=5)
+        conn.request("GET", "/callback?code=private-code&state=expected")
+        response = conn.getresponse()
+        responses.append((response.getheader("Content-Type"), response.read().decode()))
+        conn.close()
+
+    thread = threading.Thread(target=request)
+    thread.start()
+    try:
+        auth_module._wait_for_redirect(httpd, "expected")
+    finally:
+        thread.join(timeout=10)
+    content_type, body = responses[0]
+    assert content_type.startswith("text/html")
+    assert "Майже готово" in body and "термінал" in body
+    assert "private-code" not in body
+
+
 def test_wait_for_redirect_rejects_state_mismatch():
     import http.client
     import threading

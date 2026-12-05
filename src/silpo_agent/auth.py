@@ -135,16 +135,64 @@ def _register_client(redirect_uri: str = REDIRECT_URI) -> str:
     return resp["client_id"]
 
 
+def _callback_page(valid: bool) -> bytes:
+    title = "Майже готово" if valid else "Не вдалося увійти"
+    badge = "ПІДТВЕРДЖЕННЯ ОТРИМАНО" if valid else "ВХІД НЕ ЗАВЕРШЕНО"
+    symbol = "✓" if valid else "!"
+    message = (
+        "Сільпо підтвердило запит на вхід. Поверніться до термінала — там з’явиться остаточний результат."
+        if valid else
+        "Не вдалося підтвердити вхід. Поверніться до термінала, перевірте повідомлення та спробуйте ще раз."
+    )
+    return f"""<!doctype html>
+<html lang="uk"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{title} — Silpo Agent</title>
+<style>
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+  background: #eef4f1; color: #173a30; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }}
+main {{ width: min(100%, 560px); background: #fff; border: 1px solid #d5e3da;
+  border-radius: 24px; padding: clamp(28px, 7vw, 52px); box-shadow: 0 16px 55px #224b3512; }}
+.brand {{ font-size: 14px; font-weight: 750; letter-spacing: .03em; color: #326f4e; }}
+.mark {{ display: grid; place-items: center; width: 64px; height: 64px; margin: 46px 0 28px;
+  border-radius: 20px; background: {"#dff4e7" if valid else "#fff0e6"};
+  color: {"#227548" if valid else "#a14720"}; font-size: 34px; font-weight: 700; }}
+.label {{ color: #547266; font-size: 11px; font-weight: 750; letter-spacing: .12em; }}
+h1 {{ margin: 10px 0 14px; font-size: clamp(32px, 7vw, 42px); line-height: 1.1; letter-spacing: -.035em; }}
+p {{ margin: 0; color: #50675d; font-size: 17px; line-height: 1.6; }}
+.next {{ margin-top: 32px; padding-top: 22px; border-top: 1px solid #e2ece5; font-size: 14px; }}
+.next strong {{ display: block; margin-bottom: 4px; color: #173a30; }}
+</style></head><body><main>
+<div class="brand">● &nbsp; SILPO AGENT</div>
+<div class="mark" aria-hidden="true">{symbol}</div>
+<div class="label">{badge}</div><h1>{title}</h1><p>{message}</p>
+<p class="next"><strong>Що далі?</strong>Цю вкладку можна закрити та повернутися до термінала.</p>
+</main></body></html>""".encode("utf-8")
+
+
 class _CallbackHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        parsed = urllib.parse.urlparse(self.path)
+        params = urllib.parse.parse_qs(parsed.query)
+        if parsed.path != "/callback" or not ("code" in params or "error" in params):
+            self.send_error(404)
+            return
         self.server.auth_code = params.get("code", [None])[0]
         self.server.auth_error = params.get("error", [None])[0]
         self.server.auth_state = params.get("state", [None])[0]
-        self.send_response(200)
-        self.send_header("Content-Type", "text/plain")
+        valid = self.server.auth_state == self.server.expected_state and not self.server.auth_error and self.server.auth_code
+        self.send_response(200 if valid else 400)
+        body = _callback_page(bool(valid))
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(b"Login complete, you can close this tab.")
+        self.wfile.write(body)
+        self.server.callback_received = True
 
     def log_message(self, *args):
         pass
@@ -175,8 +223,16 @@ def _wait_for_redirect(httpd: HTTPServer, expected_state: str) -> str:
     httpd.auth_code = None
     httpd.auth_error = None
     httpd.auth_state = None
+    httpd.expected_state = expected_state
+    httpd.callback_received = False
+    deadline = time.monotonic() + 180
     try:
-        httpd.handle_request()
+        while not httpd.callback_received:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AuthError("Timed out waiting for the browser login. Run 'silpo-agent login' again.")
+            httpd.timeout = remaining
+            httpd.handle_request()
     finally:
         httpd.server_close()
     if httpd.auth_error or not httpd.auth_code:
@@ -303,8 +359,10 @@ class MCPClient:
         return self.call_tool_http(self.server_url, tool, args or {}, access_token)
 
     def authenticate(self) -> None:
-        """Ensure a usable login without exposing the token to the caller."""
-        self._ensure_token()
+        """Explicitly sign in again instead of trusting a cached token."""
+        token = self.login()
+        self.token_store.save(token)
+        self._cached_token = token
 
     def logout(self) -> None:
         """Remove the local login and discard the in-memory token."""

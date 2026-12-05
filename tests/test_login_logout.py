@@ -28,10 +28,10 @@ def test_logout_clears_token_and_memory_only(tmp_path):
     assert main(["logout"], client=client, print_fn=lambda _: None) == 0
 
 
-def test_login_reuses_unexpired_token(tmp_path):
+def test_login_replaces_unexpired_token(tmp_path):
     store = TokenStore(file_path=str(tmp_path / "token.json"))
     store.save({"access_token": "private-value", "expires_at": time.time() + 3600})
-    def unexpected_login():
-        raise AssertionError("unexpected browser login")
-    client = MCPClient(token_store=store, login=unexpected_login)
+    replacement = {"access_token": "replacement", "expires_at": time.time() + 3600}
+    client = MCPClient(token_store=store, login=lambda: replacement)
     assert main(["login"], client=client, print_fn=lambda _: None) == 0
+    assert store.load() == replacement
